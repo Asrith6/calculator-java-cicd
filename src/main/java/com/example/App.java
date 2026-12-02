@@ -1,131 +1,131 @@
 package com.example;
 
-import com.sun.net.httpserver.HttpServer;
-import com.sun.net.httpserver.HttpExchange;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 
-public class App {
+import static org.junit.jupiter.api.Assertions.*;
 
-    private HttpServer server;
+class AppTest {
 
-    public int add(int a, int b) {
-        return a + b;
+    private App calculator;
+    private HttpClient client;
+    private final int port = 18080;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        calculator = new App();
+        client = HttpClient.newHttpClient();
+        calculator.startServer(port);
     }
 
-    public int subtract(int a, int b) {
-        return a - b;
+    @AfterEach
+    void tearDown() {
+        calculator.stopServer();
     }
 
-    public int multiply(int a, int b) {
-        return a * b;
+    @Test
+    void testAddition() {
+        assertEquals(15, calculator.add(10, 5));
     }
 
-    public double divide(double a, double b) {
-        if (b == 0) {
-            throw new IllegalArgumentException("Cannot divide by zero");
-        }
-        return a / b;
+    @Test
+    void testSubtraction() {
+        assertEquals(5, calculator.subtract(10, 5));
     }
 
-    public void startServer(int port) throws IOException {
+    @Test
+    void testMultiplication() {
+        assertEquals(50, calculator.multiply(10, 5));
+    }
 
-        server = HttpServer.create(
-            new InetSocketAddress("0.0.0.0", port), 0
+    @Test
+    void testDivision() {
+        assertEquals(2.0, calculator.divide(10, 5));
+    }
+
+    @Test
+    void testDivisionByZero() {
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> calculator.divide(10, 0)
         );
-
-        server.createContext("/", exchange -> {
-            String response = """
-                Java Calculator Application
-                Available operations:
-                /calculate?operation=add&a=10&b=5
-                /calculate?operation=subtract&a=10&b=5
-                /calculate?operation=multiply&a=10&b=5
-                /calculate?operation=divide&a=10&b=5
-                """;
-
-            sendResponse(exchange, 200, response);
-        });
-
-        server.createContext("/calculate", exchange -> {
-            try {
-                Map<String, String> params = getQueryParameters(exchange);
-
-                String operation = params.get("operation");
-                double a = Double.parseDouble(params.get("a"));
-                double b = Double.parseDouble(params.get("b"));
-
-                double result;
-
-                switch (operation) {
-                    case "add" -> result = add((int) a, (int) b);
-                    case "subtract" -> result = subtract((int) a, (int) b);
-                    case "multiply" -> result = multiply((int) a, (int) b);
-                    case "divide" -> result = divide(a, b);
-                    default -> throw new IllegalArgumentException("Invalid operation");
-                }
-
-                sendResponse(exchange, 200, "Result: " + result);
-
-            } catch (Exception e) {
-                sendResponse(exchange, 400, "Error: " + e.getMessage());
-            }
-        });
-
-        server.start();
     }
 
-    public void stopServer() {
-        if (server != null) {
-            server.stop(0);
-        }
+    @Test
+    void testHomeEndpoint() throws Exception {
+        HttpResponse<String> response = sendRequest("/");
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("Java Calculator Application"));
     }
 
-    private static Map<String, String> getQueryParameters(HttpExchange exchange) {
-        Map<String, String> params = new HashMap<>();
-        String query = exchange.getRequestURI().getRawQuery();
-
-        if (query != null) {
-            for (String pair : query.split("&")) {
-                String[] parts = pair.split("=", 2);
-
-                String key = URLDecoder.decode(parts[0], StandardCharsets.UTF_8);
-                String value = parts.length > 1
-                    ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8)
-                    : "";
-
-                params.put(key, value);
-            }
-        }
-
-        return params;
+    @Test
+    void testAdditionEndpoint() throws Exception {
+        HttpResponse<String> response =
+            sendRequest("/calculate?operation=add&a=10&b=5");
+        assertEquals(200, response.statusCode());
+        assertEquals("Result: 15.0", response.body());
     }
 
-    private static void sendResponse(
-        HttpExchange exchange, int status, String response
-    ) throws IOException {
-
-        byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
-
-        exchange.getResponseHeaders().set(
-            "Content-Type", "text/plain; charset=UTF-8"
-        );
-
-        exchange.sendResponseHeaders(status, bytes.length);
-
-        try (var output = exchange.getResponseBody()) {
-            output.write(bytes);
-        }
+    @Test
+    void testSubtractionEndpoint() throws Exception {
+        HttpResponse<String> response =
+            sendRequest("/calculate?operation=subtract&a=10&b=5");
+        assertEquals(200, response.statusCode());
+        assertEquals("Result: 5.0", response.body());
     }
 
-    public static void main(String[] args) throws IOException {
-        App app = new App();
-        app.startServer(8080);
-        System.out.println("Calculator server running on port 8080");
+    @Test
+    void testMultiplicationEndpoint() throws Exception {
+        HttpResponse<String> response =
+            sendRequest("/calculate?operation=multiply&a=10&b=5");
+        assertEquals(200, response.statusCode());
+        assertEquals("Result: 50.0", response.body());
+    }
+
+    @Test
+    void testDivisionEndpoint() throws Exception {
+        HttpResponse<String> response =
+            sendRequest("/calculate?operation=divide&a=10&b=5");
+        assertEquals(200, response.statusCode());
+        assertEquals("Result: 2.0", response.body());
+    }
+
+    @Test
+    void testDivisionByZeroEndpoint() throws Exception {
+        HttpResponse<String> response =
+            sendRequest("/calculate?operation=divide&a=10&b=0");
+        assertEquals(400, response.statusCode());
+        assertTrue(response.body().contains("Cannot divide by zero"));
+    }
+
+    @Test
+    void testInvalidOperationEndpoint() throws Exception {
+        HttpResponse<String> response =
+            sendRequest("/calculate?operation=power&a=10&b=5");
+        assertEquals(400, response.statusCode());
+        assertTrue(response.body().contains("Invalid operation"));
+    }
+
+    @Test
+    void testInvalidNumberEndpoint() throws Exception {
+        HttpResponse<String> response =
+            sendRequest("/calculate?operation=add&a=abc&b=5");
+        assertEquals(400, response.statusCode());
+        assertTrue(response.body().contains("Error:"));
+    }
+
+    private HttpResponse<String> sendRequest(String path) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+            .uri(URI.create("http://localhost:" + port + path))
+            .GET()
+            .build();
+
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 }
