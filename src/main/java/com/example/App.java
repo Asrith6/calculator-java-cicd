@@ -5,7 +5,6 @@ import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpExchange;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -14,92 +13,138 @@ import java.util.Map;
 
 public class App {
 
-    public static void main(String[] args) throws IOException {
+    private HttpServer server;
 
-        HttpServer server = HttpServer.create(
-                new InetSocketAddress("0.0.0.0", 8081), 0);
-
-        server.createContext("/", exchange -> {
-            if (exchange.getRequestURI().getPath().equals("/")) {
-                sendResponse(exchange, 200, "text/html", htmlPage());
-            } else {
-                sendResponse(exchange, 404, "text/plain", "Page not found");
-            }
-        });
-
-        server.createContext("/calculate", App::calculate);
-
-        server.setExecutor(null);
-        server.start();
-
-        System.out.println("Calculator running on port 8081");
+    // Calculator operations
+    public double add(double a, double b) {
+        return a + b;
     }
 
-    private static void calculate(HttpExchange exchange) throws IOException {
+    public double subtract(double a, double b) {
+        return a - b;
+    }
 
+    public double multiply(double a, double b) {
+        return a * b;
+    }
+
+    public double divide(double a, double b) {
+        if (b == 0) {
+            throw new IllegalArgumentException("Cannot divide by zero");
+        }
+        return a / b;
+    }
+
+    // Start HTTP server
+    public void startServer(int port) throws IOException {
+        server = HttpServer.create(new InetSocketAddress("0.0.0.0", port), 0);
+
+        server.createContext("/calculate", this::handleCalculation);
+        server.createContext("/", this::handleHome);
+
+        server.start();
+        System.out.println("Calculator server running on port " + port);
+    }
+
+    // Stop HTTP server
+    public void stopServer() {
+        if (server != null) {
+            server.stop(0);
+            server = null;
+        }
+    }
+
+    // Production entry point
+    public static void main(String[] args) throws IOException {
+        App app = new App();
+        app.startServer(8081);
+    }
+
+    // Serve calculator homepage
+    private void handleHome(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestURI().getPath().equals("/")) {
+            sendResponse(exchange, 404, "Page not found", "text/plain");
+            return;
+        }
+
+        sendResponse(exchange, 200, htmlPage(), "text/html");
+    }
+
+    // Process calculation requests
+    private void handleCalculation(HttpExchange exchange) throws IOException {
         try {
             Map<String, String> params = new HashMap<>();
-
             String query = exchange.getRequestURI().getRawQuery();
 
             if (query != null) {
                 for (String pair : query.split("&")) {
                     String[] parts = pair.split("=", 2);
+
                     if (parts.length == 2) {
                         params.put(
-                                URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
-                                URLDecoder.decode(parts[1], StandardCharsets.UTF_8)
+                            URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
+                            URLDecoder.decode(parts[1], StandardCharsets.UTF_8)
                         );
                     }
                 }
             }
 
-            BigDecimal a = new BigDecimal(params.get("a"));
-            BigDecimal b = new BigDecimal(params.get("b"));
+            double a = Double.parseDouble(params.get("a"));
+            double b = Double.parseDouble(params.get("b"));
             String operation = params.get("operation");
 
-            BigDecimal result;
+            if (operation == null) {
+                sendResponse(exchange, 400, "Invalid operation", "text/plain");
+                return;
+            }
+
+            double result;
 
             switch (operation) {
-                case "add" -> result = a.add(b);
-                case "subtract" -> result = a.subtract(b);
-                case "multiply" -> result = a.multiply(b);
-                case "divide" -> {
-                    if (b.compareTo(BigDecimal.ZERO) == 0) {
-                        sendResponse(exchange, 400, "application/json",
-                                "{\"error\":\"Cannot divide by zero\"}");
-                        return;
-                    }
-                    result = a.divide(b, 10, java.math.RoundingMode.HALF_UP)
-                              .stripTrailingZeros();
-                }
+                case "add" -> result = add(a, b);
+                case "subtract" -> result = subtract(a, b);
+                case "multiply" -> result = multiply(a, b);
+                case "divide" -> result = divide(a, b);
                 default -> {
-                    sendResponse(exchange, 400, "application/json",
-                            "{\"error\":\"Invalid operation\"}");
+                    sendResponse(exchange, 400, "Invalid operation", "text/plain");
                     return;
                 }
             }
 
-            String response = "{\"result\":\"" + result.toPlainString() + "\"}";
-            sendResponse(exchange, 200, "application/json", response);
+            sendResponse(exchange, 200, "Result: " + result, "text/plain");
+
+        } catch (IllegalArgumentException e) {
+            String message = "Cannot divide by zero".equals(e.getMessage())
+                ? e.getMessage()
+                : "Error: Please enter valid numbers";
+
+            sendResponse(exchange, 400, message, "text/plain");
 
         } catch (Exception e) {
-            sendResponse(exchange, 400, "application/json",
-                    "{\"error\":\"Please enter valid numbers\"}");
+            sendResponse(
+                exchange, 400,
+                "Error: Please enter valid numbers",
+                "text/plain"
+            );
         }
     }
 
-    private static void sendResponse(
-            HttpExchange exchange, int status, String contentType, String response)
-            throws IOException {
+    // Send HTTP response
+    private void sendResponse(
+        HttpExchange exchange,
+        int status,
+        String response,
+        String contentType
+    ) throws IOException {
 
         byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
 
         exchange.getResponseHeaders().set(
-                "Content-Type", contentType + "; charset=UTF-8");
-
+            "Content-Type", contentType + "; charset=UTF-8"
+        );
         exchange.getResponseHeaders().set(
-                "X-Content-Type-Options", "nosniff");
+            "X-Content-Type-Options", "nosniff"
+        );
 
         exchange.sendResponseHeaders(status, bytes.length);
 
@@ -108,8 +153,8 @@ public class App {
         }
     }
 
-    private static String htmlPage() {
-
+    // Calculator frontend
+    private String htmlPage() {
         return """
         <!DOCTYPE html>
         <html lang="en">
@@ -259,134 +304,107 @@ public class App {
         </head>
 
         <body>
+            <main class="container">
 
-        <main class="container">
-
-            <div class="header">
-                <div class="brand">⚡ CalcPro</div>
-                <div class="status">● Online</div>
-            </div>
-
-            <section class="display">
-                <div class="expression" id="expression">Ready to calculate</div>
-                <div class="result" id="result">0</div>
-            </section>
-
-            <section class="keys">
-                <button class="clear" onclick="clearAll()">AC</button>
-                <button onclick="backspace()">⌫</button>
-                <button class="operator" onclick="chooseOperation('divide')">÷</button>
-                <button class="operator" onclick="chooseOperation('multiply')">×</button>
-
-                <button onclick="appendNumber('7')">7</button>
-                <button onclick="appendNumber('8')">8</button>
-                <button onclick="appendNumber('9')">9</button>
-                <button class="operator" onclick="chooseOperation('subtract')">−</button>
-
-                <button onclick="appendNumber('4')">4</button>
-                <button onclick="appendNumber('5')">5</button>
-                <button onclick="appendNumber('6')">6</button>
-                <button class="operator" onclick="chooseOperation('add')">+</button>
-
-                <button onclick="appendNumber('1')">1</button>
-                <button onclick="appendNumber('2')">2</button>
-                <button onclick="appendNumber('3')">3</button>
-                <button class="equal" onclick="calculate()">=</button>
-
-                <button onclick="appendNumber('0')" style="grid-column: span 2">0</button>
-                <button onclick="appendNumber('.')">.</button>
-                <button onclick="clearAll()">C</button>
-            </section>
-
-            <div class="message" id="message"></div>
-
-            <section class="history">
-                <h3>RECENT CALCULATIONS</h3>
-                <div id="history">
-                    <div class="history-item">No calculations yet</div>
+                <div class="header">
+                    <div class="brand">⚡ CalcPro</div>
+                    <div class="status">● Online</div>
                 </div>
-            </section>
 
-            <div class="footer">CalcPro · Powered by Java</div>
+                <section class="display">
+                    <div class="expression" id="expression">
+                        Java Calculator Application
+                    </div>
+                    <div class="result" id="result">0</div>
+                </section>
 
-        </main>
+                <section class="keys">
+                    <button class="clear" onclick="clearAll()">AC</button>
+                    <button onclick="backspace()">⌫</button>
+                    <button class="operator" onclick="chooseOperation('divide')">÷</button>
+                    <button class="operator" onclick="chooseOperation('multiply')">×</button>
 
-        <script>
-            let current = "0";
-            let previous = null;
-            let operation = null;
-            let resetNext = false;
-            let historyItems = [];
+                    <button onclick="appendNumber('7')">7</button>
+                    <button onclick="appendNumber('8')">8</button>
+                    <button onclick="appendNumber('9')">9</button>
+                    <button class="operator" onclick="chooseOperation('subtract')">−</button>
 
-            const resultDisplay = document.getElementById("result");
-            const expressionDisplay = document.getElementById("expression");
-            const messageDisplay = document.getElementById("message");
+                    <button onclick="appendNumber('4')">4</button>
+                    <button onclick="appendNumber('5')">5</button>
+                    <button onclick="appendNumber('6')">6</button>
+                    <button class="operator" onclick="chooseOperation('add')">+</button>
 
-            function updateDisplay() {
-                resultDisplay.textContent = current;
-            }
+                    <button onclick="appendNumber('1')">1</button>
+                    <button onclick="appendNumber('2')">2</button>
+                    <button onclick="appendNumber('3')">3</button>
+                    <button class="equal" onclick="calculate()">=</button>
 
-            function appendNumber(number) {
-                messageDisplay.textContent = "";
+                    <button onclick="appendNumber('0')" style="grid-column: span 2">0</button>
+                    <button onclick="appendNumber('.')">.</button>
+                    <button onclick="clearAll()">C</button>
+                </section>
 
-                if (resetNext) {
-                    current = "0";
-                    resetNext = false;
+                <div class="message" id="message"></div>
+
+                <section class="history">
+                    <h3>RECENT CALCULATIONS</h3>
+                    <div id="history">
+                        <div class="history-item">No calculations yet</div>
+                    </div>
+                </section>
+
+                <div class="footer">CalcPro · Powered by Java</div>
+            </main>
+
+            <script>
+                let current = "0";
+                let previous = null;
+                let operation = null;
+                let resetNext = false;
+                let historyItems = [];
+
+                const resultDisplay = document.getElementById("result");
+                const expressionDisplay = document.getElementById("expression");
+                const messageDisplay = document.getElementById("message");
+
+                function updateDisplay() {
+                    resultDisplay.textContent = current;
                 }
 
-                if (number === "." && current.includes(".")) return;
+                function appendNumber(number) {
+                    messageDisplay.textContent = "";
 
-                if (current === "0" && number !== ".") {
-                    current = number;
-                } else {
-                    current += number;
-                }
-
-                updateDisplay();
-            }
-
-            function chooseOperation(selected) {
-                if (operation !== null && !resetNext) {
-                    calculate();
-                }
-
-                previous = current;
-                operation = selected;
-                resetNext = true;
-
-                const symbols = {
-                    add: "+",
-                    subtract: "−",
-                    multiply: "×",
-                    divide: "÷"
-                };
-
-                expressionDisplay.textContent =
-                    previous + " " + symbols[selected];
-
-                messageDisplay.textContent = "";
-            }
-
-            async function calculate() {
-                if (operation === null || previous === null) return;
-
-                const a = previous;
-                const b = current;
-                const selected = operation;
-
-                try {
-                    const params = new URLSearchParams({
-                        a: a,
-                        b: b,
-                        operation: selected
-                    });
-
-                    const response = await fetch("/calculate?" + params);
-                    const data = await response.json();
-
-                    if (!response.ok) {
-                        throw new Error(data.error || "Calculation failed");
+                    if (resetNext) {
+                        current = "0";
+                        resetNext = false;
                     }
+
+                    if (number === "." && current.includes(".")) return;
+
+                    if (current === "0" && number !== ".") {
+                        current = number;
+                    } else {
+                        current += number;
+                    }
+
+                    updateDisplay();
+                }
+
+                function chooseOperation(selected) {
+                    if (operation !== null) {
+                        if (!resetNext) {
+                            calculate();
+                        } else {
+                            previous = current;
+                            operation = selected;
+                            resetNext = true;
+                            return;
+                        }
+                    }
+
+                    previous = current;
+                    operation = selected;
+                    resetNext = true;
 
                     const symbols = {
                         add: "+",
@@ -396,75 +414,116 @@ public class App {
                     };
 
                     expressionDisplay.textContent =
-                        a + " " + symbols[selected] + " " + b + " =";
+                        previous + " " + symbols[selected];
 
-                    current = data.result;
-                    updateDisplay();
+                    messageDisplay.textContent = "";
+                }
 
-                    historyItems.unshift(
-                        a + " " + symbols[selected] + " " + b + " = " + current
-                    );
+                async function calculate() {
+                    if (operation === null || previous === null) return;
 
-                    historyItems = historyItems.slice(0, 5);
+                    const a = previous;
+                    const b = current;
+                    const selected = operation;
 
-                    document.getElementById("history").innerHTML =
-                        historyItems.map(item =>
-                            "<div class='history-item'>" + item + "</div>"
-                        ).join("");
+                    const symbols = {
+                        add: "+",
+                        subtract: "−",
+                        multiply: "×",
+                        divide: "÷"
+                    };
 
+                    try {
+                        const params = new URLSearchParams({
+                            a: a,
+                            b: b,
+                            operation: selected
+                        });
+
+                        const response = await fetch("/calculate?" + params);
+                        const data = await response.text();
+
+                        if (!response.ok) {
+                            throw new Error(data);
+                        }
+
+                        const answer = data.replace("Result: ", "");
+
+                        expressionDisplay.textContent =
+                            a + " " + symbols[selected] + " " + b + " =";
+
+                        current = answer;
+                        updateDisplay();
+
+                        historyItems.unshift(
+                            a + " " + symbols[selected] + " " + b + " = " + answer
+                        );
+
+                        historyItems = historyItems.slice(0, 5);
+
+                        const history = document.getElementById("history");
+                        history.replaceChildren();
+
+                        historyItems.forEach(item => {
+                            const div = document.createElement("div");
+                            div.className = "history-item";
+                            div.textContent = item;
+                            history.appendChild(div);
+                        });
+
+                        previous = null;
+                        operation = null;
+                        resetNext = true;
+                        messageDisplay.textContent = "";
+
+                    } catch (error) {
+                        messageDisplay.textContent = error.message;
+                    }
+                }
+
+                function clearAll() {
+                    current = "0";
                     previous = null;
                     operation = null;
-                    resetNext = true;
+                    resetNext = false;
 
-                } catch (error) {
-                    messageDisplay.textContent = error.message;
+                    expressionDisplay.textContent = "Ready to calculate";
+                    messageDisplay.textContent = "";
+                    updateDisplay();
                 }
-            }
 
-            function clearAll() {
-                current = "0";
-                previous = null;
-                operation = null;
-                resetNext = false;
+                function backspace() {
+                    if (resetNext) return;
 
-                expressionDisplay.textContent = "Ready to calculate";
-                messageDisplay.textContent = "";
-                updateDisplay();
-            }
+                    current = current.length > 1
+                        ? current.slice(0, -1)
+                        : "0";
 
-            function backspace() {
-                if (resetNext) return;
-
-                current = current.length > 1
-                    ? current.slice(0, -1)
-                    : "0";
-
-                updateDisplay();
-            }
-
-            document.addEventListener("keydown", event => {
-                if (/^[0-9.]$/.test(event.key)) {
-                    appendNumber(event.key);
-                } else if (event.key === "Enter" || event.key === "=") {
-                    event.preventDefault();
-                    calculate();
-                } else if (event.key === "Escape") {
-                    clearAll();
-                } else if (event.key === "Backspace") {
-                    backspace();
-                } else if (event.key === "+") {
-                    chooseOperation("add");
-                } else if (event.key === "-") {
-                    chooseOperation("subtract");
-                } else if (event.key === "*") {
-                    chooseOperation("multiply");
-                } else if (event.key === "/") {
-                    event.preventDefault();
-                    chooseOperation("divide");
+                    updateDisplay();
                 }
-            });
-        </script>
 
+                document.addEventListener("keydown", event => {
+                    if (/^[0-9.]$/.test(event.key)) {
+                        appendNumber(event.key);
+                    } else if (event.key === "Enter" || event.key === "=") {
+                        event.preventDefault();
+                        calculate();
+                    } else if (event.key === "Escape") {
+                        clearAll();
+                    } else if (event.key === "Backspace") {
+                        backspace();
+                    } else if (event.key === "+") {
+                        chooseOperation("add");
+                    } else if (event.key === "-") {
+                        chooseOperation("subtract");
+                    } else if (event.key === "*") {
+                        chooseOperation("multiply");
+                    } else if (event.key === "/") {
+                        event.preventDefault();
+                        chooseOperation("divide");
+                    }
+                });
+            </script>
         </body>
         </html>
         """;
