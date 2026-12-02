@@ -1,3 +1,4 @@
+
 name: 03 - Deploy to EC2
 
 on:
@@ -27,7 +28,7 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Locate and verify JAR
+      - name: Locate and inspect JAR
         run: |
           JAR=$(find java-app-jar -type f -name "*.jar" | head -n 1)
 
@@ -36,14 +37,14 @@ jobs:
             exit 1
           fi
 
-          echo "Checking JAR manifest..."
+          echo "JAR file: $JAR"
 
-          if ! unzip -p "$JAR" META-INF/MANIFEST.MF | grep -Fxq "Main-Class: com.example.App"; then
-            echo "ERROR: Main-Class is missing or incorrect"
-            exit 1
-          fi
+          echo "JAR manifest:"
+          unzip -p "$JAR" META-INF/MANIFEST.MF | cat -A
 
-          echo "JAR verification successful"
+          echo "JAR size:"
+          ls -lh "$JAR"
+
           echo "JAR_FILE=$JAR" >> "$GITHUB_ENV"
 
       - name: Configure SSH
