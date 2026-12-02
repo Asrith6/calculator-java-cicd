@@ -1,4 +1,3 @@
-
 package com.example;
 
 import com.sun.net.httpserver.HttpServer;
@@ -12,6 +11,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class App {
+
+    private HttpServer server;
 
     public int add(int a, int b) {
         return a + b;
@@ -32,12 +33,10 @@ public class App {
         return a / b;
     }
 
-    public static void main(String[] args) throws IOException {
+    public void startServer(int port) throws IOException {
 
-        App calculator = new App();
-
-        HttpServer server = HttpServer.create(
-            new InetSocketAddress("0.0.0.0", 8080), 0
+        server = HttpServer.create(
+            new InetSocketAddress("0.0.0.0", port), 0
         );
 
         server.createContext("/", exchange -> {
@@ -55,8 +54,7 @@ public class App {
 
         server.createContext("/calculate", exchange -> {
             try {
-                Map<String, String> params =
-                    getQueryParameters(exchange);
+                Map<String, String> params = getQueryParameters(exchange);
 
                 String operation = params.get("operation");
                 double a = Double.parseDouble(params.get("a"));
@@ -65,18 +63,11 @@ public class App {
                 double result;
 
                 switch (operation) {
-                    case "add" ->
-                        result = calculator.add((int) a, (int) b);
-                    case "subtract" ->
-                        result = calculator.subtract((int) a, (int) b);
-                    case "multiply" ->
-                        result = calculator.multiply((int) a, (int) b);
-                    case "divide" ->
-                        result = calculator.divide(a, b);
-                    default ->
-                        throw new IllegalArgumentException(
-                            "Invalid operation"
-                        );
+                    case "add" -> result = add((int) a, (int) b);
+                    case "subtract" -> result = subtract((int) a, (int) b);
+                    case "multiply" -> result = multiply((int) a, (int) b);
+                    case "divide" -> result = divide(a, b);
+                    default -> throw new IllegalArgumentException("Invalid operation");
                 }
 
                 sendResponse(exchange, 200, "Result: " + result);
@@ -87,26 +78,23 @@ public class App {
         });
 
         server.start();
-
-        System.out.println("Calculator server running on port 8080");
     }
 
-    private static Map<String, String> getQueryParameters(
-        HttpExchange exchange
-    ) {
+    public void stopServer() {
+        if (server != null) {
+            server.stop(0);
+        }
+    }
 
+    private static Map<String, String> getQueryParameters(HttpExchange exchange) {
         Map<String, String> params = new HashMap<>();
-
         String query = exchange.getRequestURI().getRawQuery();
 
         if (query != null) {
             for (String pair : query.split("&")) {
                 String[] parts = pair.split("=", 2);
 
-                String key = URLDecoder.decode(
-                    parts[0], StandardCharsets.UTF_8
-                );
-
+                String key = URLDecoder.decode(parts[0], StandardCharsets.UTF_8);
                 String value = parts.length > 1
                     ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8)
                     : "";
@@ -119,9 +107,7 @@ public class App {
     }
 
     private static void sendResponse(
-        HttpExchange exchange,
-        int status,
-        String response
+        HttpExchange exchange, int status, String response
     ) throws IOException {
 
         byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
@@ -136,5 +122,10 @@ public class App {
             output.write(bytes);
         }
     }
-}
 
+    public static void main(String[] args) throws IOException {
+        App app = new App();
+        app.startServer(8080);
+        System.out.println("Calculator server running on port 8080");
+    }
+}
