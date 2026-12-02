@@ -1,4 +1,3 @@
-
 name: 02 - SonarQube Analysis
 
 on:
@@ -44,6 +43,7 @@ jobs:
             -Dsonar.projectKey=Asrith6_calculator-java-cicd \
             -Dsonar.organization=asrith6 \
             -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml \
             -Dsonar.qualitygate.wait=true
 
       - name: Upload JAR artifact
