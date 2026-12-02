@@ -1,0 +1,67 @@
+
+name: 03 - Deploy to EC2
+
+on:
+  workflow_run:
+    workflows:
+      - "02 - SonarQube Analysis"
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download JAR artifact from Pipeline 1
+        uses: actions/download-artifact@v4
+        with:
+          name: java-app-jar
+          path: java-app-jar
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      - name: Locate JAR file
+        run: |
+          JAR=$(find java-app-jar -type f -name "*.jar" | head -n 1)
+          if [ -z "$JAR" ]; then
+            echo "JAR file not found"
+            exit 1
+          fi
+          echo "JAR_FILE=$JAR" >> "$GITHUB_ENV"
+
+      - name: Copy JAR to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+        run: |
+          scp -i ~/.ssh/id_rsa "$JAR_FILE" \
+            "$EC2_USERNAME@$EC2_HOST:/opt/java-app/java-cicd-app-1.0.0.jar"
+
+      - name: Restart Java application
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+        run: |
+          ssh -i ~/.ssh/id_rsa "$EC2_USERNAME@$EC2_HOST" \
+            "sudo systemctl enable java-app && \
+             sudo systemctl restart java-app && \
+             sudo systemctl is-active java-app && \
+             curl --fail http://localhost:8080/"
