@@ -40,9 +40,12 @@ public class App {
         );
 
         server.createContext("/", exchange -> {
+
             String response = """
                 Java Calculator Application
+
                 Available operations:
+
                 /calculate?operation=add&a=10&b=5
                 /calculate?operation=subtract&a=10&b=5
                 /calculate?operation=multiply&a=10&b=5
@@ -53,27 +56,43 @@ public class App {
         });
 
         server.createContext("/calculate", exchange -> {
+
             try {
-                Map<String, String> params = getQueryParameters(exchange);
+                Map<String, String> params =
+                    getQueryParameters(exchange);
 
                 String operation = params.get("operation");
+
                 double a = Double.parseDouble(params.get("a"));
                 double b = Double.parseDouble(params.get("b"));
 
                 double result;
 
                 switch (operation) {
-                    case "add" -> result = add((int) a, (int) b);
-                    case "subtract" -> result = subtract((int) a, (int) b);
-                    case "multiply" -> result = multiply((int) a, (int) b);
-                    case "divide" -> result = divide(a, b);
-                    default -> throw new IllegalArgumentException("Invalid operation");
+                    case "add" ->
+                        result = add((int) a, (int) b);
+
+                    case "subtract" ->
+                        result = subtract((int) a, (int) b);
+
+                    case "multiply" ->
+                        result = multiply((int) a, (int) b);
+
+                    case "divide" ->
+                        result = divide(a, b);
+
+                    default ->
+                        throw new IllegalArgumentException(
+                            "Invalid operation"
+                        );
                 }
 
                 sendResponse(exchange, 200, "Result: " + result);
 
             } catch (Exception e) {
-                sendResponse(exchange, 400, "Error: " + e.getMessage());
+                sendResponse(
+                    exchange, 400, "Error: " + e.getMessage()
+                );
             }
         });
 
@@ -89,11 +108,15 @@ public class App {
     private static Map<String, String> getQueryParameters(
         HttpExchange exchange
     ) {
+
         Map<String, String> params = new HashMap<>();
+
         String query = exchange.getRequestURI().getRawQuery();
 
         if (query != null) {
+
             for (String pair : query.split("&")) {
+
                 String[] parts = pair.split("=", 2);
 
                 String key = URLDecoder.decode(
@@ -101,7 +124,9 @@ public class App {
                 );
 
                 String value = parts.length > 1
-                    ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8)
+                    ? URLDecoder.decode(
+                        parts[1], StandardCharsets.UTF_8
+                    )
                     : "";
 
                 params.put(key, value);
@@ -131,8 +156,13 @@ public class App {
     }
 
     public static void main(String[] args) throws IOException {
+
         App app = new App();
-        app.startServer(8080);
-        System.out.println("Calculator server running on port 8080");
+
+        app.startServer(8081);
+
+        System.out.println(
+            "Calculator server running on port 8081"
+        );
     }
 }
